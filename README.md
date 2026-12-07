@@ -168,13 +168,3 @@ models (`n_jobs=1`) and will differ on other hardware.
 | Q3 | `q3_baseline_cv`, `q3_tree_depth_curve`, `q3_poly_degree_curve`, `q3_coefficients`, `q3_collinearity_stability`, `q3_val_metrics`, `q3_top_residuals_rf` | `q3_target_distribution`, `q3_correlation`, `q3_complexity_learning_curves`, `q3_ridge_lasso`, `q3_pred_vs_actual_residuals` |
 | Q4 | `q4_gini_vs_entropy`, `q4_rf_cv_results`, `q4_rf_tree_correlation`, `q4_boosting_stages`, `q4_gb_cv_results_extended`, `q4_model_comparison`, `q4_feature_importance`, `q4_joint_permutation*` | `q4_tree_complexity`, `q4_small_tree`, `q4_rf_n_trees`, `q4_boosting_stages`, `q4_feature_importance` |
 | Q5 | `q5_cv_comparison`, `q5_cv_fold_scores`, `q5_robustness_*`, `q5_paired_bootstrap`, `q5_mcda_table`, `q5_sensitivity_*`, `q5_selection_rule.txt`, `q5_final_test_results` | `q5_cv_folds`, `q5_robustness`, `q5_bootstrap`, `q5_mcda_sweep` |
-
----
-
-## 8. Use of generative AI
-
-An LLM assistant (Claude, Anthropic) was used throughout this practice run: for coding,
-debugging and environment setup, for explanations of the methods, and for drafting the README
-and the report text. All experiments were executed by the author on the machine in Section 6,
-and every reported number comes from the files in `results/`. Details are given in the
-*LLM Usage Disclosure* section of the report.
