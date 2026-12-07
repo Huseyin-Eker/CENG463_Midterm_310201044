@@ -1,0 +1,6 @@
+model,macro_f1_mean,macro_f1_std,roc_auc_mean,roc_auc_std,accuracy_mean,fit_time_s_mean
+LR (tuned threshold),0.7835,0.0012,0.8986,0.0013,0.8392,2.4387
+k-NN (k=51),0.7813,0.0031,0.8993,0.0023,0.8467,0.0681
+Decision Tree,0.7947,0.0043,0.9044,0.0032,0.8595,0.1554
+Random Forest,0.7995,0.0026,0.9168,0.0025,0.8639,6.5344
+Gradient Boosting,0.8145,0.0022,0.9279,0.0016,0.8725,30.3559

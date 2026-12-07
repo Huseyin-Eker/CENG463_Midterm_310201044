@@ -1,0 +1,5 @@
+,uniform random weights (Dirichlet(1)),local perturbation around base weights
+Decision Tree,0.837,0.969
+Gradient Boosting,0.039,0.024
+LR (tuned threshold),0.114,0.007
+k-NN (k=51),0.009,0.0

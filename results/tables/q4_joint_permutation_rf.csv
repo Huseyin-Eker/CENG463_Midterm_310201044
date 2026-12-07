@@ -1,0 +1,4 @@
+,,mean_drop,std
+marital-status,,0.0749,0.0022
+relationship,,0.0155,0.002
+marital-status,relationship,0.1066,0.0034

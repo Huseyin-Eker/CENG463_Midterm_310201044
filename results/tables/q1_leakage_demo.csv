@@ -1,0 +1,5 @@
+procedure,roc_auc_mean,roc_auc_std,f1_macro_mean,f1_macro_std
+VALID: preprocessing inside CV,0.8986,0.0013,0.7736,0.002
+INVALID D1: preprocessing fit before CV,0.8986,0.0013,0.7735,0.0019
+INVALID D2: target encoding on all rows,0.9881,0.0006,0.924,0.0037
+VALID D2: target encoding inside CV,0.8994,0.001,0.7744,0.0017

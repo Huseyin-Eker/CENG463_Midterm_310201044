@@ -1,0 +1,15 @@
+occupation,n,pos_rate,FN_rate_among_pos,FP_rate_among_neg
+Adm-clerical,1130,0.128,0.428,0.073
+Armed-Forces,2,0.0,,0.0
+Craft-repair,1200,0.233,0.643,0.089
+Exec-managerial,1217,0.481,0.126,0.316
+Farming-fishing,317,0.095,0.767,0.042
+Handlers-cleaners,422,0.088,0.811,0.008
+Machine-op-inspct,585,0.109,0.734,0.025
+Other-service,991,0.035,0.714,0.01
+Priv-house-serv,55,0.0,,0.0
+Prof-specialty,1221,0.453,0.145,0.271
+Protective-serv,194,0.304,0.39,0.207
+Sales,1089,0.28,0.197,0.157
+Tech-support,294,0.327,0.219,0.146
+Transport-moving,456,0.213,0.67,0.086

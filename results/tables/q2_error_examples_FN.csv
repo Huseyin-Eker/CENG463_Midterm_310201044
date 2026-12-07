@@ -1,0 +1,11 @@
+,age,education-num,marital-status,relationship,occupation,workclass,hours-per-week,capital-gain,capital-loss,sex,proba
+17603,52,9,Widowed,Unmarried,Other-service,Private,40,0,0,Female,0.008963935207952271
+11754,66,7,Divorced,Not-in-family,Other-service,Self-emp-not-inc,40,0,0,Female,0.009221768005108611
+6034,30,9,Separated,Unmarried,Other-service,Local-gov,40,0,0,Male,0.010505180134261688
+35032,54,7,Divorced,Own-child,Craft-repair,Private,50,0,0,Female,0.010895363415932518
+6541,28,13,Never-married,Own-child,Adm-clerical,State-gov,40,0,0,Female,0.011943649857596546
+31969,30,7,Never-married,Not-in-family,Craft-repair,Self-emp-not-inc,45,0,0,Male,0.013217049349112173
+7491,34,10,Never-married,Own-child,Adm-clerical,Private,40,0,0,Male,0.014175488085373781
+22860,77,4,Married-spouse-absent,Not-in-family,Adm-clerical,Self-emp-not-inc,20,0,0,Male,0.015618053876712638
+21203,32,10,Divorced,Own-child,Craft-repair,Private,40,0,0,Male,0.021124118378873777
+19564,33,7,Divorced,Unmarried,Exec-managerial,Private,40,0,0,Female,0.02135427751691534

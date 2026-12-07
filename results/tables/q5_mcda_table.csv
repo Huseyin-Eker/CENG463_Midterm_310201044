@@ -1,0 +1,6 @@
+,performance,robustness,interpretability,cost,simplicity,performance_norm,robustness_norm,interpretability_norm,cost_norm,simplicity_norm,weighted_score
+Decision Tree,0.7947,0.9806,5,0.4204,5,0.404,0.191,1.0,1.0,1.0,0.6
+Gradient Boosting,0.8145,0.9784,2,-1.0504,3,1.0,0.0,0.0,0.02,0.0,0.403
+LR (tuned threshold),0.7835,0.9904,4,-0.5219,3,0.066,1.0,0.667,0.372,0.0,0.382
+Random Forest,0.7995,0.9804,2,-1.0807,4,0.548,0.17,0.0,0.0,0.5,0.303
+k-NN (k=51),0.7813,0.9881,2,-0.2896,4,0.0,0.816,0.0,0.527,0.5,0.292

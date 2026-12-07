@@ -1,0 +1,11 @@
+,age,education-num,marital-status,relationship,occupation,workclass,hours-per-week,capital-gain,capital-loss,sex,proba
+14006,62,13,Married-civ-spouse,Wife,Exec-managerial,Private,35,4064,0,Female,0.9727872895159588
+32779,61,14,Married-civ-spouse,Husband,Sales,Private,50,3103,0,Male,0.9527003402734888
+43098,66,13,Married-civ-spouse,Husband,Prof-specialty,Private,99,0,0,Male,0.9476341123833881
+38883,34,15,Married-civ-spouse,Husband,Exec-managerial,Private,50,2829,0,Male,0.9465940251336213
+28864,48,13,Married-civ-spouse,Husband,Exec-managerial,Private,45,5013,0,Male,0.9446461851338034
+27402,28,13,Married-civ-spouse,Husband,Exec-managerial,Self-emp-inc,55,5013,0,Male,0.9444471512300094
+25640,64,10,Married-civ-spouse,Wife,Exec-managerial,Private,35,10566,0,Female,0.9371205607795661
+40147,35,13,Married-civ-spouse,Husband,Exec-managerial,Local-gov,80,0,1740,Male,0.9367224047940127
+20185,49,13,Married-civ-spouse,Husband,Prof-specialty,Private,45,5013,0,Male,0.9348726045098584
+709,62,11,Married-civ-spouse,Husband,Exec-managerial,Self-emp-inc,40,3137,0,Male,0.93202201368533

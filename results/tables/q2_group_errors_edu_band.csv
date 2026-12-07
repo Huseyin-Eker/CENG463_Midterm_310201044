@@ -1,0 +1,5 @@
+edu_band,n,pos_rate,FN_rate_among_pos,FP_rate_among_neg
+< HS-grad,1296,0.053,0.812,0.011
+HS-grad,3054,0.159,0.608,0.063
+Some college/Assoc,2954,0.201,0.4,0.11
+Bachelors+,2454,0.484,0.11,0.29

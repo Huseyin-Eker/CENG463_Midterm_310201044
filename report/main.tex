@@ -1,0 +1,1090 @@
+\documentclass[11pt,a4paper]{article}
+
+% ------------------------------------------------------------------ packages
+\usepackage[margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{placeins}
+\usepackage{adjustbox}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue!50!black, citecolor=blue!50!black, urlcolor=blue!50!black}
+
+\graphicspath{{../results/figures/}}
+\captionsetup{font=small, labelfont=bf}
+\setlist{itemsep=2pt, topsep=4pt}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\MF}{Macro-F1}
+\emergencystretch=3em
+\tolerance=2000
+
+\title{\textbf{CENG 463 -- Machine Learning}\\[2pt] Take-Home Midterm Examination Report}
+\author{Hüseyin Eker \quad (Student ID: 310201044)\\ İzmir Institute of Technology, Department of Computer Engineering}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent This report presents a complete and reproducible machine-learning study on two public datasets.
+On the Adult (Census Income) classification task, we build a leakage-safe pipeline, show that a
+target-derived feature computed on all rows inflates cross-validated \MF{} from 0.774 to 0.924,
+compare Logistic Regression, two Naive Bayes representations, $k$-NN, a decision tree, Random Forest,
+AdaBoost and Gradient Boosting, and analyse class imbalance, decision thresholds, errors and feature importance.
+On California Housing we study regression, regularization and the bias--variance trade-off.
+Gradient Boosting is the most accurate classifier (CV \MF{} $0.8145\pm0.0022$; test 0.8136), and a paired
+bootstrap shows its advantage over Random Forest to be robust on the validation distribution
+($\Delta=0.016$, 95\% CI $[0.010, 0.022]$). A pre-registered multi-criteria rule, however, selects the
+single Decision Tree (test \MF{} 0.7898, 95\% CI $[0.780, 0.800]$) because it trades 0.024 \MF{} for much
+higher interpretability and lower cost. We discuss why this choice is sensitive to correlated decision criteria
+and when Gradient Boosting should be preferred.
+\end{abstract}
+
+\noindent\textbf{Code repository:} \url{<ADD GITHUB LINK HERE>}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Introduction, Research Questions and Datasets}
+% =====================================================================
+
+The study follows the complete machine-learning workflow required by the examination and is organised
+around five research questions:
+\begin{enumerate}[label=\textbf{RQ\arabic*.}, leftmargin=3.2em]
+  \item How can a trustworthy evaluation protocol be built, and how large is the effect of data leakage? (Q1)
+  \item How do fundamental classifiers compare, and how do representation, assumptions, class imbalance and the decision threshold affect them? (Q2)
+  \item How do model complexity and regularization affect the prediction of a continuous target? (Q3)
+  \item What do tree ensembles gain over a single tree, and at what cost in interpretability and computation? (Q4)
+  \item Which model should finally be selected when performance, robustness, uncertainty, interpretability and cost are all considered? (Q5)
+\end{enumerate}
+
+\paragraph{Classification dataset (Q1, Q2, Q4, Q5).}
+The \emph{Adult / Census Income} dataset (OpenML \code{adult}, version 2) is derived from the 1994 U.S.\ census.
+The target is whether a person's annual income exceeds \$50{,}000 (positive class \code{>50K}).
+It contains 48{,}842 rows and 14 predictors: six numeric (\code{age}, \code{fnlwgt}, \code{education-num},
+\code{capital-gain}, \code{capital-loss}, \code{hours-per-week}) and eight categorical
+(\code{workclass}, \code{education}, \code{marital-status}, \code{occupation}, \code{relationship},
+\code{race}, \code{sex}, \code{native-country}). The classes are imbalanced: 76.07\% \code{<=50K}
+and 23.93\% \code{>50K}. The dataset was chosen because it naturally contains every phenomenon the
+examination asks us to handle: mixed feature types, missing values, class imbalance, rare categories
+and potentially problematic predictors, while remaining small enough for $k$-NN and boosting.
+
+\paragraph{Regression dataset (Q3).}
+\emph{California Housing} (1990 U.S.\ census, 20{,}640 block groups, 8 numeric predictors) is used for regression.
+The target \code{MedHouseVal} is the median house value of a block group in units of \$100{,}000.
+It was chosen because it contains a censored target, strongly correlated predictors, extreme outliers
+and a non-linear spatial relation, which are exactly the conditions under which regularization and model
+complexity matter.
+
+% =====================================================================
+\section{Data Audit, Preprocessing and Leakage Controls}
+% =====================================================================
+
+\subsection{Audit of the Adult dataset (Q1a)}
+
+Table~\ref{tab:audit} summarises the audit. Descriptive statistics were computed on the full dataset,
+which is legitimate because nothing computed here is used to transform the data; every quantity that
+\emph{is} used for modelling (imputation values, scaling statistics, encodings) is fitted later on training data only.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Audit of the Adult dataset (48{,}842 rows). Missing values appear only in three categorical columns.}
+\label{tab:audit}
+\begin{tabularx}{\textwidth}{l l r r X X}
+\toprule
+Feature & Type & Missing (\%) & Unique & Finding & Decision \\
+\midrule
+age & numeric & 0.00 & 74 & 55 rows equal to 90 (likely top-coded) & Kept; limitation \\
+workclass & categorical & 5.73 & 8 & Missing jointly with \code{occupation} (structural) & Impute ``Missing'' \\
+fnlwgt & numeric & 0.00 & 28{,}523 & Census sampling weight, not a personal attribute & Dropped \\
+education & categorical & 0.00 & 16 & One-to-one with \code{education-num} & Dropped \\
+education-num & numeric & 0.00 & 16 & Ordinal encoding of education & Kept \\
+occupation & categorical & 5.75 & 14 & Missingness is informative (see text) & Impute ``Missing'' \\
+race, sex & categorical & 0.00 & 5, 2 & Sensitive attributes & Kept; fairness discussed \\
+capital-gain & numeric & 0.00 & 123 & 91.7\% zeros; 244 rows top-coded at 99{,}999 & $\log(1+x)$ for linear/$k$-NN \\
+capital-loss & numeric & 0.00 & 99 & 95.3\% zeros; right-skewed & $\log(1+x)$ for linear/$k$-NN \\
+hours-per-week & numeric & 0.00 & 96 & Maximum 99 (possible top-code) & Kept; limitation \\
+native-country & categorical & 1.75 & 41 & Very rare levels (one level occurs once) & ``Missing'' + one-hot, ignore unknown \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Four findings shaped the pipeline:
+\begin{itemize}
+  \item \textbf{Structural, informative missingness.} All 2{,}799 rows with missing \code{workclass} also miss
+  \code{occupation}; the 10 additional missing occupations all belong to \code{workclass = Never-worked}.
+  The positive rate is 0.094 when \code{occupation} is missing and 0.248 when it is present, so missingness
+  is not completely at random and carries signal. Missing categorical values are therefore encoded as an
+  explicit ``Missing'' category instead of being imputed with the mode or dropped (dropping would remove a
+  specific sub-population and introduce selection bias).
+  \item \textbf{Problematic predictors.} \code{fnlwgt} is a sampling weight (how many people a row
+  represents), not a property of the person; \code{education} duplicates \code{education-num}
+  (every education level maps to exactly one number). Both were removed before splitting. The removal
+  of \code{fnlwgt} is later confirmed empirically in the leakage experiment (Section~\ref{sec:leak}).
+  \item \textbf{Duplicates.} 52 exact duplicate rows were removed before splitting (48{,}790 rows remain).
+  Because the rows include the almost unique \code{fnlwgt}, identical rows are very likely duplicated records;
+  keeping them could place copies in both training and test data.
+  \item \textbf{Zero-inflated, top-coded features.} \code{capital-gain} and \code{capital-loss} are zero for
+  more than 90\% of people and \code{capital-gain} is capped at 99{,}999.
+\end{itemize}
+None of these cleaning steps estimates a quantity from the data, so applying them before the split cannot leak information.
+
+\subsection{Partitioning and sampling (Q1b)}
+
+The cleaned data were split once into stratified training / validation / test sets of
+29{,}274 / 9{,}758 / 9{,}758 rows (60/20/20\%) with \code{random\_state = 42}; the positive rate is
+0.2394 in all three parts. The row indices are saved (\code{data/splits.npz}) and reused by all notebooks.
+Hyperparameters are tuned by 5-fold stratified cross-validation on the training set; the validation set is used
+only for analysis; the test set is used once, at the very end.
+
+To compare stratified and ordinary random sampling, the 60/20/20 split was repeated with 200 seeds and the
+absolute deviation of each part's positive rate from the overall rate was recorded (Table~\ref{tab:strat}).
+On the full data random sampling is acceptable (mean deviation about 0.3 percentage points on the
+validation/test sets, worst case 1.5 points), whereas stratification removes the deviation almost completely.
+On a 300-row subsample the worst random validation set deviates by 15.7 points (an 8\% or 40\% positive rate
+instead of 24\%), which would make any metric computed on it unreliable. The observed random deviations agree with
+the theoretical value $\sigma \approx \sqrt{p(1-p)/n}\sqrt{1-n/N}$: for the validation set
+$\sigma \approx 0.39$ points, i.e.\ an expected absolute deviation of $0.8\sigma \approx 0.31$ points,
+matching the measured 0.316.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Absolute deviation of the positive rate from the overall rate (percentage points), 200 repeated splits.}
+\label{tab:strat}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{ll rr rr rr}
+\toprule
+ & & \multicolumn{2}{c}{Train} & \multicolumn{2}{c}{Validation} & \multicolumn{2}{c}{Test} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
+Data & Method & mean & max & mean & max & mean & max \\
+\midrule
+Full ($n=48{,}790$) & random & 0.134 & 0.428 & 0.316 & 1.053 & 0.307 & 1.529 \\
+                    & stratified & 0.001 & 0.001 & 0.002 & 0.002 & 0.002 & 0.002 \\
+Subsample ($n=300$) & random & 1.736 & 6.000 & 4.148 & 15.667 & 4.095 & 12.667 \\
+                    & stratified & 0.111 & 0.111 & 0.825 & 1.000 & 0.842 & 1.000 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+Both strategies can fail. Stratification only balances the \emph{target}; other variables (e.g.\ rare countries)
+remain subject to chance. It cannot stratify a class with fewer members than folds. Neither strategy is valid when
+rows are grouped (several rows per person or household require \code{GroupKFold}) or ordered in time (a random split
+would use the future to predict the past).
+
+\subsection{Leakage-safe preprocessing (Q1c)}
+
+All transformations are implemented as a \code{ColumnTransformer} inside a \code{Pipeline}, so that in
+cross-validation they are re-fitted on each training fold automatically:
+\begin{itemize}
+  \item \textbf{Numeric} (\code{age}, \code{education-num}, \code{hours-per-week}): median imputation (defensive;
+  no values are currently missing) and standardization.
+  \item \textbf{Skewed numeric} (\code{capital-gain}, \code{capital-loss}): median imputation, $\log(1+x)$, standardization.
+  \item \textbf{Categorical}: constant imputation with ``Missing'' and one-hot encoding with
+  \code{handle\_unknown="ignore"}. Unknown categories really occur: \code{Holand-Netherlands} appears once, so in
+  any CV fold whose training part does not contain it the category is unseen.
+\end{itemize}
+The transformations relevant to each model family differ. $k$-NN (distances) and Logistic Regression
+(a shared penalty on all coefficients) require scaling and benefit from the log transform, which stops a few
+very large capital gains from dominating. Tree-based models split on thresholds, which are invariant to monotone
+transformations, so they receive only imputation and one-hot encoding (\code{kind="tree"}). Naive Bayes needs its own
+representation (Section~\ref{sec:methods}). After fitting on the training set the scaled numeric features have mean
+0 and standard deviation 1 on the training data but not exactly on the validation data (e.g.\ validation mean of
+\code{age} $-0.010$, s.d.\ 1.009), which confirms that validation data were transformed with training statistics only.
+
+\subsection{Controlled leakage demonstration (Q1d)}
+\label{sec:leak}
+
+Two deliberately invalid procedures (explicitly labelled \code{INVALID} in the code) were compared to valid
+counterparts using the same model (Logistic Regression), the same five CV folds and only the training set.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Leakage demonstration: 5-fold CV on the training set (mean $\pm$ s.d.).}
+\label{tab:leak}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{lcc}
+\toprule
+Procedure & ROC-AUC & \MF{} \\
+\midrule
+VALID: preprocessing inside CV & $0.8986 \pm 0.0013$ & $0.7736 \pm 0.0020$ \\
+INVALID D1: preprocessing fitted on all training rows before CV & $0.8986 \pm 0.0013$ & $0.7735 \pm 0.0019$ \\
+INVALID D2: target encoding of \code{fnlwgt} computed on all rows & $\mathbf{0.9881 \pm 0.0006}$ & $\mathbf{0.9240 \pm 0.0037}$ \\
+VALID D2: target encoding fitted inside each training fold & $0.8994 \pm 0.0010$ & $0.7744 \pm 0.0017$ \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+D1 produced no measurable inflation: with 29{,}274 rows the statistics of a training fold are almost identical to
+those of all rows. The procedure is nevertheless invalid; with small samples or a data-dependent step such as
+feature selection the same mistake can inflate results considerably. D2 shows the danger clearly: because
+\code{fnlwgt} is nearly unique, its per-value target mean computed on all rows is essentially each row's own label,
+and \MF{} jumps from 0.774 to 0.924 without any warning from the code. This improvement is untrustworthy: for a new
+person the value of \code{fnlwgt} has never been seen, the encoder returns the global mean, and the gain disappears.
+The leaky result is also \emph{more stable} (smaller s.d.), so stability is no evidence of validity. The valid
+version shows that \code{fnlwgt} adds nothing (0.7744 vs.\ 0.7736, within one s.d.), which confirms its removal.
+
+\subsection{Experimental protocol and failure modes (Q1e)}
+
+Figure~\ref{fig:protocol} shows the protocol. The test set has a single outgoing arrow to the final, one-time evaluation.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.34\textwidth]{q1_protocol.png}
+\caption{Experimental protocol. All fitting happens inside training folds; the test set is opened once.}
+\label{fig:protocol}
+\end{figure}
+
+\noindent Failure modes that can invalidate results even when the code runs without errors:
+\begin{enumerate}
+  \item \textbf{Target or preprocessing leakage}: a statistic learned from evaluation data enters the model
+  (D2 above inflated \MF{} by 0.15 silently). \emph{Control:} every learned transformation lives inside a pipeline.
+  \item \textbf{Duplicates across splits}: copies of a training row in the test set reward memorization.
+  \emph{Control:} 52 exact duplicates removed before splitting.
+  \item \textbf{Repeated use of the test set}: adjusting the model after looking at test scores turns the test set into a
+  validation set and makes the final estimate optimistic. \emph{Control:} tuning by CV; the selection rule is written to
+  disk before the single test evaluation.
+  \item \textbf{A misleading metric}: a majority-class model already reaches 76.1\% accuracy.
+  \emph{Control:} \MF{}, per-class metrics and a dummy baseline are always reported.
+  \item \textbf{Distribution shift}: the data are from 1994; a held-out test set from the same distribution cannot
+  measure temporal drift. \emph{Control:} acknowledged as a limitation; robustness is studied in Q5.
+  \item \textbf{Single split or cherry-picked seed}: one lucky partition can create an apparent difference.
+  \emph{Control:} fold-level standard deviations, paired comparisons and bootstrap intervals.
+\end{enumerate}
+
+\subsection{Audit of the California Housing dataset (Q3a)}
+
+The regression data contain no missing values and no duplicates. The audit revealed:
+\begin{itemize}
+  \item \textbf{A censored target}: 992 block groups (4.8\%) have \code{MedHouseVal} $= 5.0$, meaning ``\$500k or more''
+  (Figure~\ref{fig:q3target}); skewness is 0.98. A log transform does not remove the spike, so the target was kept on its
+  original scale, which keeps all metrics in dollars.
+  \item \textbf{Further top-coding}: \code{HouseAge} equals its maximum 52 in 1{,}273 rows and \code{MedInc} is capped at exactly 15.0.
+  \item \textbf{Highly correlated predictors}: \code{Latitude}--\code{Longitude} ($r=-0.925$, a consequence of the diagonal
+  shape of California) and \code{AveRooms}--\code{AveBedrms} ($r=0.848$). \code{MedInc} has the strongest linear relation with the
+  target ($r=0.688$). The weak linear correlations of location with price do not mean location is unimportant: the relation is non-linear
+  (coastal areas in both the north and the south are expensive).
+  \item \textbf{Extreme outliers}: beyond $3\times$IQR there are 724 values in \code{AveBedrms}, 421 in \code{Population}, 180 in
+  \code{AveRooms}, 140 in \code{MedInc} and 132 in \code{AveOccup}. The largest \code{AveOccup} is 1{,}243 persons per household
+  (7{,}460 residents), most likely an institution such as a dormitory or prison.
+\end{itemize}
+Outliers were not removed because they are real block groups and similar ones will occur in new data. Instead, for linear models
+\code{AveRooms}, \code{AveBedrms}, \code{AveOccup} and \code{Population} are $\log(1+x)$-transformed and all features standardized
+inside the pipeline; tree models use raw features. The data were split 60/20/20 (12{,}384 / 4{,}128 / 4{,}128 rows), stratified on target
+deciles so that every part has the same target distribution (mean 2.07, median 1.80 in all parts; 5.0\% / 4.6\% / 4.4\% capped).
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}{0.58\textwidth}\includegraphics[width=\linewidth]{q3_target_distribution.pdf}\caption{Target distribution}\label{fig:q3target}\end{subfigure}\hfill
+\begin{subfigure}{0.40\textwidth}\includegraphics[width=\linewidth]{q3_correlation.pdf}\caption{Correlation matrix}\end{subfigure}
+\caption{California Housing audit. The spike at 5.0 is the censored top of the target distribution.}
+\end{figure}
+
+% =====================================================================
+\section{Methods and Experimental Design}
+\label{sec:methods}
+% =====================================================================
+
+\subsection{Classification models (Q2, Q4)}
+\begin{itemize}
+  \item \textbf{Dummy} (majority class): the reference every model must beat.
+  \item \textbf{Logistic Regression (LR)}: linear model of the log-odds with L2 penalty; tuned $C$ and \code{class\_weight}.
+  \item \textbf{Naive Bayes} assumes conditional independence of features given the class, which the data violate
+  (\code{marital-status} and \code{relationship} carry nearly the same information). Because the features are mixed,
+  two representations were compared as a controlled representation choice: (A) \textbf{Gaussian NB} on the scaled/one-hot
+  features (tuned \code{var\_smoothing}) and (B) \textbf{Bernoulli NB} on a fully binary representation, where plain numeric
+  features are quantile-binned inside the pipeline, \code{capital-gain}/\code{-loss} become ``$>0$'' indicators (quantile bins
+  collapse because of the zeros) and categoricals are one-hot (tuned Laplace smoothing $\alpha$ and number of bins).
+  \item \textbf{$k$-NN}: tuned $k$ (odd values to avoid ties) and uniform vs.\ distance weighting.
+  \item \textbf{Decision Tree (CART)}: Gini vs.\ entropy (in scikit-learn \code{log\_loss} is identical to \code{entropy}),
+  \code{max\_depth}, \code{min\_samples\_leaf} and cost-complexity pruning \code{ccp\_alpha}.
+  \item \textbf{Random Forest}: bagging of deep trees with random feature subsets; tuned depth, \code{max\_features} (\code{None}
+  corresponds to plain bagging) and leaf size.
+  \item \textbf{AdaBoost} (reweighting of misclassified examples, exponential loss) on trees of depth 1--2, and
+  \textbf{Gradient Boosting} (sequential trees fitted to the negative gradient of the log-loss with shrinkage).
+\end{itemize}
+Class imbalance was studied with three controlled interventions on otherwise fixed models: class weights, random oversampling
+inside the training folds (\code{imblearn} pipeline, so that synthetic copies never reach validation data) and decision-threshold
+tuning with an inner CV on the training set (\code{TunedThresholdClassifierCV}).
+
+\subsection{Regression models (Q3)}
+Dummy (mean), OLS, Ridge (L2), Lasso (L1), a decision-tree regressor, a Random Forest regressor and, for the complexity study,
+OLS and Ridge on polynomial features of degree 1--4 (re-standardized after the expansion).
+
+\subsection{Model selection design (Q5)}
+Five frozen candidates (LR with tuned threshold, $k$-NN, Decision Tree, Random Forest, Gradient Boosting) are compared through
+(i) CV mean and fold-level variation on identical folds, (ii) a robustness study on validation data, (iii) paired bootstrap
+confidence intervals, and (iv) a weighted multi-criteria decision table with sensitivity analysis. The selection rule is fixed and
+saved before the test set is evaluated once.
+
+% =====================================================================
+\section{Validation Scheme, Tuning Grids, Seeds and Environment}
+% =====================================================================
+
+\begin{itemize}
+  \item \textbf{Seed}: 42 for every split, model, bootstrap and noise draw (\code{src/common.py}).
+  \item \textbf{CV}: \code{StratifiedKFold(5, shuffle=True, random\_state=42)} for classification and
+  \code{KFold(5, shuffle=True, random\_state=42)} for regression, created by a single function so that all models share the same folds.
+  \item \textbf{Selection metrics}: \MF{} (classification; it weights both classes equally, unlike accuracy) and RMSE (regression).
+  \item \textbf{Validation set}: analysis only. \textbf{Test set}: a single final evaluation.
+\end{itemize}
+
+\begin{table}[htbp]
+\centering\footnotesize
+\caption{Hyperparameter search spaces (grid search, 5-fold CV) and selected values.}
+\label{tab:grids}
+\begin{tabularx}{\textwidth}{l X l}
+\toprule
+Model & Search space & Selected \\
+\midrule
+Logistic Regression & $C \in \{10^{-3},\dots,10^{2}\}$ (6 values) $\times$ class\_weight $\in$ \{None, balanced\} & $C=1$, None \\
+Gaussian NB & var\_smoothing $\in \{10^{-9},10^{-6},10^{-3},10^{-2},0.1,0.3,1,3\}$ & 0.3 \\
+Bernoulli NB & $\alpha \in \{10^{-4},\dots,1\}$ $\times$ bins $\in \{2,3,5,10\}$ & $\alpha=0.01$, 3 bins \\
+$k$-NN & $k \in \{5,15,31,51,101\}$ $\times$ weights $\in$ \{uniform, distance\} & $k=51$, uniform \\
+Decision Tree & criterion \{gini, entropy\} $\times$ depth \{4,6,8,10,12,None\} $\times$ min\_leaf \{1,10,50,100\} $\times$ ccp\_alpha \{0, $10^{-4}$, $10^{-3}$\} & gini, None, 10, $10^{-4}$ \\
+Random Forest (300 trees) & depth \{10,20,None\} $\times$ max\_features \{sqrt, 0.33, None\} $\times$ min\_leaf \{1,5\} & None, 0.33, 5 \\
+AdaBoost & n\_estimators \{100,300,600\} $\times$ learning rate \{0.1,0.5,1.0\} $\times$ base depth \{1,2\} & 600, 1.0, 2 \\
+Gradient Boosting & n\_estimators \{200,500\} $\times$ learning rate \{0.05,0.1,0.2\} $\times$ depth \{3,5\}; extended: \{500,1000\} $\times$ \{0.05\} $\times$ \{5,7\} & 500, 0.05, 5 \\
+Ridge / Lasso (Q3) & $\alpha \in [10^{-3},10^{4}]$ (15 log-spaced) / $\alpha \in [10^{-4},1]$ (13 log-spaced) & 3.16 / $10^{-4}$ \\
+Poly-3 Ridge (Q3) & $\alpha \in [10^{-2},10^{4}]$ (13 log-spaced) & 316 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+When a selected value lay on the edge of a grid, the grid was extended (Gaussian NB, Bernoulli NB, Gradient Boosting depth and
+number of trees). The Gradient Boosting learning rate 0.05 remains the smallest value tried; the stage curves in Section~\ref{sec:boost}
+suggest a further gain of at most a few thousandths.
+
+\paragraph{Computing environment.} Ubuntu Linux (kernel 7.0.0), Intel Core i7-13650HX (20 logical cores), 15.3 GB RAM,
+Python 3.12.3, numpy 2.5.5, pandas 3.1.2, scikit-learn 1.9.1, imbalanced-learn 0.14.2, matplotlib 3.11.2.
+Grid searches use \code{n\_jobs=-1}; timing comparisons use single-threaded models. Absolute times depend on hardware and load.
+
+% =====================================================================
+\section{Results and Interpretation}
+% =====================================================================
+
+\subsection{Classification with fundamental models (Q2a--c)}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Q2 models: CV \MF{} (training set) and validation metrics at the default threshold 0.5.}
+\label{tab:q2}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l cc cccc}
+\toprule
+ & \multicolumn{2}{c}{5-fold CV (train)} & \multicolumn{4}{c}{Validation} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-7}
+Model & \MF{} & train \MF{} & Accuracy & \MF{} & ROC-AUC & PR-AUC \\
+\midrule
+Dummy (majority) & $0.4320 \pm 0.0000$ & 0.4320 & 0.7606 & 0.4320 & 0.5000 & 0.2394 \\
+Logistic Regression & $0.7736 \pm 0.0020$ & 0.7749 & 0.8484 & 0.7778 & 0.9058 & 0.7480 \\
+Gaussian NB & $0.7442 \pm 0.0045$ & 0.7442 & 0.7980 & 0.7560 & 0.8799 & 0.6915 \\
+Bernoulli NB & $0.7321 \pm 0.0036$ & 0.7325 & 0.7843 & 0.7436 & 0.8823 & 0.6876 \\
+$k$-NN & $0.7813 \pm 0.0031$ & 0.7877 & 0.8519 & 0.7897 & 0.9059 & 0.7505 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{q2_tuning_curves.pdf}
+\caption{Effect of the tuned hyperparameters (CV \MF{}; error bars $\pm1$ s.d.). Note the very narrow $y$-range of panel (d).}
+\label{fig:q2tune}
+\end{figure}
+
+\paragraph{Tuning (Figure~\ref{fig:q2tune}).} The importance of the hyperparameters differs strongly. Gaussian NB depends critically on
+\code{var\_smoothing} (0.57 to 0.74): tiny values let the near-zero within-class variance of rare one-hot columns dominate the likelihood,
+very large values flatten all features. For Bernoulli NB the whole surface spans only 0.002, less than one fold s.d., because with 29{,}000
+examples almost every count is well estimated and smoothing barely matters. LR is flat for $C \geq 0.1$; its training and CV scores are
+almost equal (0.7749 vs.\ 0.7736), so it is limited by bias, not variance. $k$-NN shows the classic bias--variance pattern: at $k=5$ the
+training score is 0.83 against 0.765 in CV, the gap closes as $k$ grows, and the CV optimum is at $k \approx 31$--51. With distance weighting
+the training score is about 0.97 for every $k$, because each training point is its own zero-distance neighbour; such a training score says
+nothing about overfitting. It is not 1.0 because, after removing \code{fnlwgt} and \code{education}, some people have identical features but
+different labels, an irreducible error no model can remove.
+
+\paragraph{Metrics (Table~\ref{tab:q2}, Figures~\ref{fig:q2cm}--\ref{fig:q2cal}).} The dummy model reaches 76.1\% accuracy while never finding a
+single high earner, so accuracy alone is misleading here. Confusion matrices show different operating points: LR predicts 1{,}921 positives
+for 2{,}336 true positives (precision 0.72, recall 0.59), whereas both Naive Bayes models predict more than 3{,}300 positives (recall 0.80, precision 0.53--0.55).
+The \code{>50K} F1 of LR (0.653) and Gaussian NB (0.655) is almost identical although their errors are of opposite types. LR and $k$-NN have the
+same ROC-AUC (0.906) and PR-AUC (0.75), which suggests that the \MF{} advantage of $k$-NN comes from the threshold rather than from better ranking
+(confirmed in Q2d). The calibration curves explain the Naive Bayes behaviour: LR and $k$-NN are close to the diagonal, while both NB models are
+strongly over-confident (predicting about 0.9 where the observed rate is 0.4--0.57), the signature of counting the same evidence several times.
+
+\paragraph{Most useful measure.} We regard \textbf{PR-AUC} as the most useful threshold-free measure and \textbf{\MF{}} as the measure of the
+decisions actually made. The positive class is the minority class of interest; the PR-AUC of a random model equals the prevalence (0.239),
+and PR-AUC separates the models more clearly than ROC-AUC (0.69 vs.\ 0.75 compared with 0.88 vs.\ 0.91), because ROC-AUC is compressed by
+the large number of true negatives. ROC-AUC uses a one-dimensional binary formulation here, so no multiclass extension is needed.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{q2_confusion_matrices.pdf}
+\caption{Validation confusion matrices at threshold 0.5.}
+\label{fig:q2cm}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{subfigure}{0.62\textwidth}\includegraphics[width=\linewidth]{q2_roc_pr_curves.pdf}\caption{ROC and precision--recall curves}\end{subfigure}\hfill
+\begin{subfigure}{0.36\textwidth}\includegraphics[width=\linewidth]{q2_calibration.pdf}\caption{Calibration curves}\label{fig:q2cal}\end{subfigure}
+\caption{Threshold-free evaluation (validation set).}
+\end{figure}
+
+\subsection{Class imbalance and the decision threshold (Q2d)}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Imbalance interventions with all other hyperparameters fixed. CV on the training set; other columns on validation.}
+\label{tab:imb}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l c cc ccc rr}
+\toprule
+Variant & CV \MF{} & Acc. & \MF{} & Rec.\ $\le$50K & Rec.\ $>$50K & Prec.\ $>$50K & FN & FP \\
+\midrule
+LR, threshold 0.5 & 0.7736 & 0.8484 & 0.7778 & 0.928 & 0.595 & 0.723 & 947 & 532 \\
+LR, class\_weight=balanced & 0.7637 & 0.8092 & 0.7732 & 0.794 & 0.858 & 0.567 & 331 & 1531 \\
+LR, oversampling (train folds) & 0.7634 & 0.8081 & 0.7720 & 0.793 & 0.857 & 0.565 & 334 & 1539 \\
+LR, tuned threshold ($t=0.403$) & \textbf{0.7835} & 0.8441 & \textbf{0.7885} & 0.892 & 0.692 & 0.669 & 720 & 801 \\
+$k$-NN, threshold 0.5 & 0.7813 & 0.8519 & 0.7897 & 0.918 & 0.643 & 0.711 & 834 & 611 \\
+$k$-NN, oversampling (train folds) & 0.7530 & 0.7915 & 0.7575 & 0.766 & 0.872 & 0.540 & 299 & 1736 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+Class weighting and oversampling give almost identical results (FN 331 vs.\ 334), as expected because duplicating a minority example $w$ times
+and weighting it by $w$ define the same expected loss. Both overshoot for \MF{}: recall of \code{>50K} rises from 0.59 to 0.86 at the cost of
+about 1{,}000 additional false alarms. Balanced weighting shifts the log-odds by about $\log(0.76/0.24) \approx 1.15$, equivalent to a threshold
+of about 0.24, and the out-of-fold threshold curve (Figure~\ref{fig:thr}) gives \MF{} $\approx 0.76$ at that threshold, matching the CV value 0.7637.
+Tuning the threshold by inner CV on the training set gives $t=0.403$ and the best LR result (CV 0.7835, validation 0.7885), now on par with $k$-NN.
+For $k$-NN, oversampling is harmful ($-0.028$): copies of positive examples occupy several of the 51 neighbour slots, and $k$ was tuned for the
+original distribution (a limitation of this controlled comparison).
+
+Aggregate accuracy clearly conceals important failures: the baseline LR has 84.8\% accuracy yet misses 41\% of high earners, and moving the
+threshold from 0.5 to 0.40 lowers the miss rate to 31\% while accuracy changes by only 0.4 points. Accuracy peaks near $t=0.5$ and is flat between
+0.4 and 0.6 because it treats both errors as equally costly; the \MF{} optimum is a broad plateau between 0.35 and 0.45, so the chosen threshold is not fragile.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{q2_threshold_curve.pdf}
+\caption{Out-of-fold scores of LR on the training set as a function of the decision threshold.}
+\label{fig:thr}
+\end{figure}
+
+\subsection{Regression, complexity and regularization (Q3b--e)}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Q3 regression results. CV on the training set (RMSE in \$100k) and validation metrics in dollars.}
+\label{tab:q3}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l cc c rrc c}
+\toprule
+ & \multicolumn{3}{c}{5-fold CV} & \multicolumn{4}{c}{Validation} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-8}
+Model & train RMSE & CV RMSE & CV $R^2$ & MAE (\$) & RMSE (\$) & $R^2$ & RMSE/MAE \\
+\midrule
+Dummy (mean) & 1.156 & $1.156 \pm 0.015$ & 0.000 & 91{,}190 & 115{,}312 & 0.000 & 1.27 \\
+OLS & 0.674 & $0.676 \pm 0.010$ & 0.658 & 49{,}427 & 69{,}390 & 0.638 & 1.40 \\
+Ridge ($\alpha=3.16$) & 0.674 & $0.676 \pm 0.010$ & 0.658 & 49{,}422 & 69{,}388 & 0.638 & 1.40 \\
+Lasso ($\alpha=10^{-4}$) & 0.674 & $0.676 \pm 0.010$ & 0.658 & 49{,}425 & 69{,}388 & 0.638 & 1.40 \\
+Poly-3 Ridge ($\alpha=316$) & -- & $0.621 \pm 0.019$ & -- & 44{,}830 & 79{,}481 & 0.525 & 1.77 \\
+Decision Tree (depth 9) & 0.497 & $0.663 \pm 0.019$ & -- & 44{,}629 & 66{,}709 & 0.665 & 1.50 \\
+Random Forest (200 trees) & 0.191 & $0.517 \pm 0.013$ & 0.800 & 34{,}166 & 52{,}582 & 0.792 & 1.54 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\paragraph{Complexity and bias--variance (Figure~\ref{fig:q3curves}).} The tree-depth curve is a textbook U-shape. For depths 1--6 training and CV
+errors coincide and are high (underfitting, high bias). The CV minimum is at depth 9 (0.6633); beyond it the training RMSE falls to 0.05 while the CV RMSE
+rises to 0.74 and the fold-to-fold spread grows from 0.004--0.009 to 0.02--0.03 (variance). By the one-standard-error rule depth 7 (0.6687) would give
+practically the same error with a simpler model. With polynomial OLS, degree 2 helps (0.633, capturing interactions such as latitude $\times$ longitude),
+but degree 3 (164 features) and degree 4 (494 features) explode in some folds (CV RMSE $0.80 \pm 0.33$ and $2.49 \pm 2.22$) while the training error keeps
+decreasing. The learning curves contrast the two failure modes: OLS converges by about 4{,}000 examples with a negligible train--CV gap (more data will not help;
+a more flexible model is needed), whereas an unpruned tree has zero training error and a CV error that is still decreasing with a very large gap (high variance;
+regularization, averaging or more data help).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{q3_complexity_learning_curves.pdf}
+\caption{Complexity curves (a, b) and learning curves (c, d); bands show $\pm1$ s.d.\ over folds. Panel (c) has a very narrow $y$-range.}
+\label{fig:q3curves}
+\end{figure}
+
+\paragraph{Ridge vs.\ Lasso (Figure~\ref{fig:ridgelasso}).} On the 8 base features regularization brings no benefit: the best Ridge $\alpha$ (3.16) and the best
+Lasso $\alpha$ (the smallest value, $10^{-4}$, i.e.\ effectively OLS) both reproduce the OLS error. The data term sums over 12{,}384 examples while the penalty
+acts on 8 coefficients, and the model suffers from bias, not variance, so shrinkage only adds bias. On the 164 polynomial features the same Ridge penalty is
+decisive: with $\alpha=316$ the CV RMSE drops from $0.803 \pm 0.328$ to $0.621 \pm 0.019$, below linear OLS. Regularization helps exactly when the model has
+variance to remove.
+
+The coefficient paths show the expected difference between shrinkage and sparsity. Ridge coefficients shrink smoothly and never reach zero; Lasso sets them to
+zero one by one (8 non-zero at $\alpha \le 0.02$, 7 at 0.046, 4 at 0.1, 2 at 0.22, 1 at 0.46), with \code{MedInc} surviving last. Surprisingly, Lasso removes
+\code{Latitude} and \code{Longitude} early although they have the largest OLS coefficients ($-0.88$, $-0.82$): their effect exists only jointly (together they
+encode the coastal diagonal), and two large coefficients are expensive under an L1 penalty.
+
+\paragraph{Correlated predictors.} OLS gives \code{AveRooms} a negative coefficient ($-0.161$) and \code{AveBedrms} a positive one ($+0.181$) although the marginal
+correlation of \code{AveRooms} with the target is positive; the two coefficients partly cancel. Along the Ridge path the \code{AveRooms} coefficient changes sign
+and becomes positive at $\alpha=10^4$, showing that the negative sign was a conditional artefact of collinearity. In 100 bootstrap samples of 300 rows
+(Table~\ref{tab:collin}) the two coefficients are strongly negatively correlated ($-0.72$ for OLS): the data identify their sum, not their split. Ridge reduces
+their standard deviation by about 20\% at the price of shrinking their means; Lasso drops \code{AveRooms} in 14\% and \code{AveBedrms} in 5\% of the samples,
+so its feature selection among correlated predictors is unstable.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Stability of the coefficients of the correlated pair (100 bootstrap samples of $n=300$).}
+\label{tab:collin}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l cc cc cc c}
+\toprule
+ & \multicolumn{2}{c}{AveRooms} & \multicolumn{2}{c}{AveBedrms} & \multicolumn{2}{c}{\% set to zero} & corr.\ of \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Model & mean & s.d. & mean & s.d. & Rooms & Bedrms & coefficients \\
+\midrule
+OLS & $-0.158$ & 0.105 & 0.182 & 0.087 & 0 & 0 & $-0.722$ \\
+Ridge ($\alpha=10$) & $-0.143$ & 0.084 & 0.138 & 0.071 & 0 & 0 & $-0.672$ \\
+Lasso ($\alpha=0.02$) & $-0.097$ & 0.087 & 0.093 & 0.070 & 14 & 5 & $-0.676$ \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.88\textwidth]{q3_ridge_lasso.pdf}
+\caption{CV error and coefficient paths of Ridge and Lasso on the standardized base features.}
+\label{fig:ridgelasso}
+\end{figure}
+
+\paragraph{Metrics and residuals (Q3e).} Random Forest is clearly the best regressor (validation MAE \$34{,}166, RMSE \$52{,}582, $R^2=0.792$); a typical block
+group is mispredicted by about \$34k. All RMSE/MAE ratios exceed the value of about 1.25 expected for normally distributed errors, indicating heavy-tailed errors.
+Poly-3 Ridge, the best linear model in CV, has a better MAE than OLS but a much worse RMSE on validation (ratio 1.77); Section~\ref{sec:q3res} shows that a single
+block causes this. The residual plots (Figure~\ref{fig:q3res}) show: (i) the censored blocks form a vertical line at an actual value of 5.0 and, in the residual plots,
+a straight line of slope $-1$ (residual $= 5 - \hat y$); (ii) OLS predicts impossible negative prices (down to $-3$) and values above 7, and its cloud is flatter than
+the diagonal (over-prediction of cheap and under-prediction of expensive areas, a sign of bias); (iii) Random Forest predictions stay within the range of the training
+targets (it cannot extrapolate) and its residuals fan out with the predicted value (heteroscedasticity: expensive areas are harder to predict).
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.82\textwidth]{q3_pred_vs_actual_residuals.pdf}
+\caption{Predicted vs.\ actual values and residuals vs.\ predictions on the validation set (OLS left, Random Forest right).}
+\label{fig:q3res}
+\end{figure}
+
+\subsection{Decision trees, bagging and boosting (Q4)}
+
+\paragraph{Single tree (Q4b).} The best tree (Gini, no depth limit, \code{min\_samples\_leaf}=10, \code{ccp\_alpha}=$10^{-4}$) reaches CV \MF{} $0.7947 \pm 0.0043$,
+better than every Q2 model, because trees capture thresholds and interactions directly. Gini and entropy differ by 0.004 (0.7947 vs.\ 0.7906), within one s.d., and their
+best configurations use different leaf sizes, so the criterion is of second-order importance compared with complexity control. Complexity control is decisive
+(Figure~\ref{fig:treecx}): an unrestricted tree (\code{min\_samples\_leaf}=1, no pruning) scores only 0.745 (training 0.97), while pruning with $\alpha=10^{-4}$ alone raises
+it to 0.793; $\alpha=10^{-3}$ underfits (0.775). When leaf size and pruning are used, a depth limit is unnecessary and the training--CV gap of the selected tree is only 0.017.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{q4_tree_complexity.pdf}
+\caption{Decision-tree complexity controls (CV \MF{}). (a) best configuration per depth with its own training score; (b, c) one control varied, no depth limit.}
+\label{fig:treecx}
+\end{figure}
+
+A depth-3 tree (Figure~\ref{fig:smalltree}) reaches validation \MF{} 0.7624, only about 0.03 below the best models, and its decision paths are readable:
+\begin{enumerate}
+  \item Not married $\rightarrow$ capital gain $\le 7{,}055.5$ $\rightarrow$ education-num $\le 12.5$: 12{,}505 training people, of whom 304 (2.4\%) earn $>$50K.
+  This single leaf covers 43\% of the training set.
+  \item Not married $\rightarrow$ capital gain $> 7{,}055.5$ $\rightarrow$ age $> 20.5$: 274 of 278 (98.6\%) earn $>$50K. A large capital gain overrides marital status,
+  a hierarchical rule that an additive linear model cannot express.
+  \item Married $\rightarrow$ education-num $> 11.5$ $\rightarrow$ capital gain $\le 5{,}095.5$: 2{,}452 of 3{,}761 (65\%) earn $>$50K. The leaf is labelled $>$50K but
+  is very impure (Gini 0.454); it corresponds to the ``married, educated, not high-earning'' false positives found in Q2e.
+\end{enumerate}
+The tree found the capital-gain threshold that we found by hand in Q2e (Section~\ref{sec:q2err}), and uses different thresholds for married (5{,}095.5) and
+unmarried people (7{,}055.5), i.e.\ an interaction. A leaf with only three samples (age $\le 20.5$) illustrates why a minimum leaf size is needed.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{q4_small_tree.pdf}
+\caption{Depth-3 decision tree (Gini) trained on the training split.}
+\label{fig:smalltree}
+\end{figure}
+
+\paragraph{Random Forest (Q4c).} The best forest (no depth limit, \code{max\_features}=0.33, leaf size 5) reaches CV $0.7995 \pm 0.0026$; plain bagging
+(\code{max\_features}=None) is practically tied (0.7992). Bagging reduces variance because
+$\mathrm{Var}\big(\tfrac{1}{B}\sum_b \hat f_b\big) = \rho\sigma^2 + \tfrac{1-\rho}{B}\sigma^2$: the second term vanishes with more trees, while the first,
+set by the correlation $\rho$ between trees, does not. Accordingly, validation \MF{} plateaus after about 25--50 trees and does not decrease up to 500 trees
+(Figure~\ref{fig:ntrees}); the number of trees is not an overfitting parameter. OOB estimates track the validation score within about 0.005 once there are
+$\geq 25$ trees and are slightly pessimistic (each OOB prediction uses about 37\% of the trees).
+
+Contrary to the textbook expectation, random feature subsets did not decorrelate the trees (Table~\ref{tab:rho}): $\rho$ is 0.81 for \code{sqrt} and 0.78 for plain
+bagging. We attribute this to proxy features: \code{marital-status\_Married-civ-spouse}, \code{relationship\_Husband} and \code{relationship\_Wife} carry the same
+information, so when one is excluded from a split candidate set another one is usually available, and all trees end up using the same dominant signal.
+In addition, \code{max\_features} counts one-hot columns, most of which are sparse dummies, so small subsets mainly weaken individual trees (single-tree \MF{} 0.767 for
+\code{sqrt}). The averaging gain itself is real and similar for all settings (about 0.03 over a single tree). Because $\rho$ is high, regularizing the individual trees
+still matters (leaf size 5 beats 1: 0.7995 vs.\ 0.7851), and the practical benefit of \code{max\_features}=0.33 is speed (about 2.5$\times$ faster than bagging).
+Random Forest improves on the best single tree only modestly (0.7995 vs.\ 0.7947) because the pruned tree already had low variance; in the regression task, where the
+single tree had high variance, the forest raised $R^2$ from 0.67 to 0.80.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Tree correlation and averaging gain (300 trees, depth and leaf size fixed; validation set).}
+\label{tab:rho}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l c c c c}
+\toprule
+max\_features & mean pairwise $\rho$ & mean single-tree \MF{} & ensemble \MF{} & ensemble gain \\
+\midrule
+sqrt ($\approx 9$ of 91) & 0.813 & 0.767 & 0.799 & 0.032 \\
+0.33 & 0.808 & 0.777 & 0.807 & 0.030 \\
+None (bagging) & 0.783 & 0.771 & 0.802 & 0.031 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{q4_rf_n_trees.pdf}
+\caption{Effect of ensemble size for Random Forest (\code{sqrt}) and plain bagging.}
+\label{fig:ntrees}
+\end{figure}
+
+\paragraph{Boosting (Q4d).}
+\label{sec:boost}
+Gradient Boosting is the best model of the study (CV $0.8145 \pm 0.0022$ with 500 trees of depth 5 and learning rate 0.05); AdaBoost reaches $0.7983 \pm 0.0015$.
+The extended grid confirmed the configuration: 1{,}000 trees (0.8121) and depth 7 (0.8134) are worse, and 1{,}000 trees of depth 7 overfit (CV 0.806, training 0.917).
+The stage curves (Figure~\ref{fig:boost}) show the key difference from bagging. With learning rate 0.5 the validation score peaks after about 60 stages (0.818) and then
+declines to 0.797 while the training score rises to 0.935; with 0.2 the peak is at 170 stages; with 0.05 the curve rises slowly to its best value (0.8245 at 730 stages)
+and hardly declines. Each boosting stage fits what the previous stages got wrong, increasingly the noise, so boosting can overfit as stages are added, whereas the
+independent trees of a forest only average out variance. Smaller learning rates (shrinkage) reach a higher peak and make the number of stages less critical, at the
+cost of more trees. AdaBoost's training and validation curves coincide (no overfitting; its depth-2 learners are bias-limited). Gradient Boosting outperforms AdaBoost
+because its deeper trees model higher-order interactions and its log-loss is less sensitive than AdaBoost's exponential loss to the confidently misclassified examples
+identified in Q2e.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{q4_boosting_stages.pdf}
+\caption{Validation (solid) and training (dashed) \MF{} against the number of boosting stages. These curves are analyses, not used for tuning.}
+\label{fig:boost}
+\end{figure}
+
+\paragraph{Comparison and feature importance (Q4e).}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Q4 comparison (threshold 0.5). Times measured single-threaded on the machine described in Section 4.}
+\label{tab:q4cmp}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l cc c rr}
+\toprule
+Model & CV \MF{} & Val.\ \MF{} & Val.\ accuracy & Train time (s) & Inference (ms / 1000) \\
+\midrule
+$k$-NN ($k=51$, Q2 reference) & 0.7813 & 0.7897 & 0.8519 & 0.05 & 76.1 \\
+Decision Tree & 0.7947 & 0.7952 & 0.8600 & 0.30 & 2.1 \\
+Random Forest & 0.7995 & 0.8071 & 0.8685 & 9.13 & 29.3 \\
+AdaBoost & 0.7983 & 0.8055 & 0.8671 & 19.42 & 42.8 \\
+Gradient Boosting & \textbf{0.8145} & \textbf{0.8230} & \textbf{0.8785} & 31.77 & 7.6 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+$k$-NN has the cheapest training (it only stores the data) and the most expensive inference (distances to 29{,}274 points). Gradient Boosting predicts four times faster
+than Random Forest despite having more trees, because its trees have at most 32 leaves while the unrestricted forest trees have thousands of nodes; inference cost is
+driven by node count, not tree count. The strongest non-tree reference, $k$-NN, is evaluated at the same threshold as the tree models; LR with a tuned threshold reaches
+a similar CV score (0.7835), and threshold tuning could be applied to every model.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Feature importance. MDI is summed over one-hot columns and computed on training data; permutation importance is the drop in validation \MF{} (10 repeats).}
+\label{tab:imp}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l cccc cc}
+\toprule
+ & \multicolumn{4}{c}{MDI (impurity-based)} & \multicolumn{2}{c}{Permutation (validation)} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-7}
+Feature & Tree & RF & AdaBoost & GB & GB (mean $\pm$ s.d.) & RF \\
+\midrule
+marital-status & 0.403 & 0.204 & 0.119 & 0.359 & $0.096 \pm 0.003$ & 0.073 \\
+capital-gain & 0.189 & 0.174 & 0.337 & 0.194 & $0.066 \pm 0.002$ & 0.061 \\
+education-num & 0.214 & 0.162 & 0.099 & 0.189 & $0.048 \pm 0.004$ & 0.050 \\
+capital-loss & 0.064 & 0.046 & 0.128 & 0.066 & $0.022 \pm 0.001$ & 0.018 \\
+age & 0.048 & 0.105 & 0.112 & 0.061 & $0.039 \pm 0.002$ & 0.034 \\
+occupation & 0.033 & 0.081 & 0.087 & 0.047 & $0.034 \pm 0.004$ & 0.035 \\
+hours-per-week & 0.035 & 0.063 & 0.040 & 0.042 & $0.019 \pm 0.002$ & 0.015 \\
+relationship & 0.004 & 0.114 & 0.030 & 0.009 & $0.010 \pm 0.002$ & 0.015 \\
+sex & 0.000 & 0.008 & 0.004 & 0.003 & $0.010 \pm 0.002$ & 0.000 \\
+workclass & 0.009 & 0.030 & 0.022 & 0.017 & $0.007 \pm 0.001$ & 0.006 \\
+native-country & 0.001 & 0.006 & 0.020 & 0.012 & $0.002 \pm 0.001$ & 0.000 \\
+race & 0.001 & 0.007 & 0.003 & 0.002 & $0.000 \pm 0.001$ & 0.001 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+Both importance measures agree that \code{marital-status}, \code{capital-gain} and \code{education-num} dominate (Table~\ref{tab:imp}, Figure~\ref{fig:imp}).
+Three cases show that importance can be misleading:
+\begin{enumerate}
+  \item \textbf{Correlated features share importance arbitrarily.} The MDI of \code{relationship} is 0.114 in Random Forest but 0.009 in Gradient Boosting and 0.004 in
+  the single tree. Trees that split on \code{marital-status} first find \code{relationship} redundant, while the forest's random feature subsets force it to use the proxy.
+  Importance is a property of the model, not of the data.
+  \item \textbf{MDI favours features with many split points.} The binary \code{sex} ranks 11th of 12 by MDI (0.003) in Gradient Boosting but has a permutation importance
+  (0.010) equal to \code{relationship} and above \code{workclass}; continuous features such as \code{hours-per-week} are comparatively inflated by MDI (0.042 vs.\ 0.019).
+  MDI is also computed on training data and therefore rewards overfitted splits.
+  \item \textbf{Permutation importance can be masked by correlated features.} Permuting \code{marital-status} and \code{relationship} jointly (same shuffle) costs Random Forest
+  0.107 \MF{}, more than the sum of the single permutations (0.075 + 0.016 = 0.090): when one feature is shuffled the forest falls back on its proxy. Gradient Boosting shows no
+  masking (0.106 joint vs.\ 0.108 summed), because it never learned to use the proxy. Both models depend on this information to the same extent overall (joint drops 0.107 and 0.106)
+  but distribute that dependence differently; single-feature permutation importance would wrongly suggest that Gradient Boosting relies more on marital status.
+\end{enumerate}
+\code{race} is unused by Gradient Boosting (permutation importance within noise) but \code{sex} is used, which matters for the fairness discussion in Section~\ref{sec:limits}.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{q4_feature_importance.pdf}
+\caption{Gradient Boosting feature importance: impurity-based (training) vs.\ permutation (validation).}
+\label{fig:imp}
+\end{figure}
+
+% =====================================================================
+\section{Error Analysis, Robustness, Uncertainty and Limitations}
+% =====================================================================
+
+\subsection{Error analysis of the classifier (Q2e)}
+\label{sec:q2err}
+
+The finalized LR (tuned threshold 0.403) makes 720 false negatives and 801 false positives on the validation set. We studied the ten most confident errors of each type
+(20 examples; five of each in Table~\ref{tab:errors}, all in \code{q2\_error\_examples\_*.csv}) and verified every pattern at group level, comparing with base rates
+(Table~\ref{tab:grouperr}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Most confident validation errors of the tuned LR (five of the ten studied per type).}
+\label{tab:errors}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l r r l l l r r}
+\toprule
+Type & Age & Edu & Marital status & Relationship & Occupation & Cap.\ gain & $P(>50K)$ \\
+\midrule
+FN & 52 & 9 & Widowed & Unmarried & Other-service & 0 & 0.009 \\
+FN & 66 & 7 & Divorced & Not-in-family & Other-service & 0 & 0.009 \\
+FN & 30 & 9 & Separated & Unmarried & Other-service & 0 & 0.011 \\
+FN & 54 & 7 & Divorced & Own-child & Craft-repair & 0 & 0.011 \\
+FN & 28 & 13 & Never-married & Own-child & Adm-clerical & 0 & 0.012 \\
+\midrule
+FP & 62 & 13 & Married-civ-spouse & Wife & Exec-managerial & 4{,}064 & 0.973 \\
+FP & 61 & 14 & Married-civ-spouse & Husband & Sales & 3{,}103 & 0.953 \\
+FP & 66 & 13 & Married-civ-spouse & Husband & Prof-specialty & 0 & 0.948 \\
+FP & 34 & 15 & Married-civ-spouse & Husband & Exec-managerial & 2{,}829 & 0.947 \\
+FP & 48 & 13 & Married-civ-spouse & Husband & Exec-managerial & 5{,}013 & 0.945 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Group-level error rates on validation (overall: FN rate among positives 0.308, FP rate among negatives 0.108).}
+\label{tab:grouperr}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l r c c c}
+\toprule
+Group & $n$ & Positive rate & FN rate (positives) & FP rate (negatives) \\
+\midrule
+Married-civ-spouse & 4{,}457 & 0.453 & 0.249 & 0.306 \\
+Never-married & 3{,}262 & 0.042 & 0.725 & 0.006 \\
+Divorced & 1{,}327 & 0.091 & 0.636 & 0.025 \\
+\midrule
+Female & 3{,}195 & 0.100 & 0.404 & 0.037 \\
+Male & 6{,}563 & 0.307 & 0.293 & 0.153 \\
+\midrule
+Capital gain $= 0$ & 8{,}943 & 0.205 & 0.371 & 0.093 \\
+Capital gain $> 0$ & 815 & 0.612 & 0.078 & 0.449 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{enumerate}
+  \item \textbf{Atypical high earners (FN).} None of the ten confident false negatives is married, all have zero capital gain, most have modest education and service,
+  craft or clerical occupations. At group level 72.5\% of never-married and 63.6\% of divorced high earners are missed, against 24.9\% for married ones. The model uses
+  marital status as a proxy for income (largest coefficient \code{Married-civ-spouse} $+1.58$; \code{Never-married} $-1.02$) and learns the low base rate of these groups
+  (4--9\%), so their exceptions are invisible. With $P \approx 0.01$ these errors probably reflect information absent from the data (wealth, region, second jobs) or label
+  noise, and are partly irreducible.
+  \item \textbf{Profile-matching non-earners (FP).} All ten confident false positives are married, mostly managerial or professional with high education. 30.6\% of
+  married low earners receive a false alarm, versus at most 2.5\% in other groups. Eight of the ten have a moderate capital gain (2{,}829--10{,}566).
+  \item \textbf{A mis-specified capital-gain effect.} On the training set $P(>50K)$ is 0.206 for zero gain, \textbf{0.000} for 1--3k (419 people), 0.318 for 3--5k,
+  0.446 for 5--7k and 0.99 above 7k. The relation is non-monotone and threshold-like, but the $\log(1+x)$ representation makes every positive gain push LR towards $>$50K,
+  which explains the false positives with moderate gains.
+  \item \textbf{Unequal errors by sex.} 40.4\% of female high earners are missed against 29.3\% of male ones (\code{sex\_Female} coefficient $-0.96$): the model reproduces a
+  historical income gap.
+  \item \textbf{Unstable rare categories.} Very rare levels receive large coefficients (\code{native-country\_Columbia} $-1.06$, \code{France} $+0.75$), reflecting a few
+  individuals rather than real effects.
+\end{enumerate}
+Only 34.3\% of the 1{,}521 errors lie within $\pm0.1$ of the threshold, so most errors are confident and systematic; threshold tuning cannot fix them.
+Proposed improvements, all to be validated by CV without the test labels: a non-linear representation of \code{capital-gain} (bins or a threshold indicator, or tree models,
+see Q4), interaction terms (marital status $\times$ sex, education $\times$ occupation, age$^2$), merging rare categories (\code{OneHotEncoder(min\_frequency=...)}),
+a fairness audit of error rates by sex, and, for the irreducible part, additional information rather than a different model.
+
+\subsection{Residual analysis of the regressor (Q3e)}
+\label{sec:q3res}
+
+The ten largest Random Forest validation residuals show four patterns:
+\begin{enumerate}
+  \item \textbf{Censoring.} Six of the ten have an actual value of exactly 5.0 and two others are close (4.90, 4.75). On censored blocks the mean residual is $+0.726$ for
+  Random Forest and $+1.016$ for OLS, against $-0.045$ and $-0.039$ for the other blocks. For Random Forest the mean residual equals the MAE (0.726): it never predicts above
+  5.0, so all censored errors are under-predictions. Censored blocks are 4.6\% of the validation set but have 2.2 times the typical error.
+  \item \textbf{Low income, high value.} Several large under-predictions have low \code{MedInc} (0.5--3.0) in expensive areas (coordinates near the San Francisco Bay and Los Angeles);
+  one has \code{MedInc} = 0.5 (the data minimum) and \code{AveOccup} = 12.4. These are consistent with student neighbourhoods near universities, a hypothesis we cannot confirm:
+  \code{MedInc} measures the residents' income, not the property's value.
+  \item \textbf{Very small block groups.} Six of the ten have fewer than 400 residents (median 1{,}166), e.g.\ a block with 30 residents and 141.9 rooms per household. MAE
+  decreases monotonically with population (0.632 below 400 residents, 0.283 above 3{,}000). Because small blocks also contain more censored targets (7.8\% vs.\ 1.5\%),
+  we repeated the analysis without censored blocks: the MAE is still twice as high (0.568 vs.\ 0.276). A median over few households is noisy, independently of censoring.
+  \item \textbf{Over-predicted cheap blocks in expensive areas} (actual 0.875 and 0.175, predicted 3.8 and 3.1), possibly special housing types or data errors.
+\end{enumerate}
+The failure of Poly-3 Ridge is caused by a single block: the institution-like block with \code{AveOccup} = 1{,}243 flagged in the audit is predicted at 32.98
+(\$3.3 million; OLS predicts $-2.27$) against an actual value of 1.375. This one row produces about 38\% of the model's squared validation error, and the five worst rows 41.7\%.
+The data audit had identified exactly this risk: a $\log(1+x)$ transform is sufficient for a linear model but not for a cubic one. Suggested improvements are winsorizing
+extreme feature values at training quantiles, clipping predictions to the valid range for linear models, modelling $\log$(price) to address heteroscedasticity, treating
+censoring explicitly (e.g.\ a Tobit model or separate reporting), adding spatial features, and weighting or flagging very small block groups.
+
+\subsection{Robustness study (Q5b)}
+
+On the validation set, Gaussian noise with standard deviation $s \times$ (training s.d.) was added to the numeric features for $s \in \{0, 0.1, 0.25, 0.5, 1\}$,
+clipped to the training range. A single noise matrix was drawn once and scaled for each severity, so all models see identical corruptions of identical examples.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Validation \MF{} under numeric-feature noise. A: noise on all five numeric features; B: noise on \code{age}, \code{education-num}, \code{hours-per-week} only.}
+\label{tab:rob}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{c ccccc c ccccc}
+\toprule
+ & \multicolumn{5}{c}{Scenario A (stress test)} & & \multicolumn{5}{c}{Scenario B (realistic)} \\
+\cmidrule(lr){2-6}\cmidrule(lr){8-12}
+$s$ & LR & $k$-NN & Tree & RF & GB & & LR & $k$-NN & Tree & RF & GB \\
+\midrule
+0    & 0.789 & 0.790 & 0.795 & 0.807 & \textbf{0.823} & & 0.789 & 0.790 & 0.795 & 0.807 & \textbf{0.823} \\
+0.1  & 0.753 & 0.780 & 0.788 & \textbf{0.799} & 0.752 & & 0.788 & 0.786 & 0.795 & 0.807 & \textbf{0.821} \\
+0.25 & 0.737 & 0.766 & 0.771 & \textbf{0.783} & 0.725 & & 0.783 & 0.784 & 0.791 & 0.802 & \textbf{0.814} \\
+0.5  & 0.723 & \textbf{0.749} & 0.720 & 0.732 & 0.691 & & 0.781 & 0.779 & 0.775 & 0.787 & \textbf{0.799} \\
+1.0  & 0.702 & \textbf{0.718} & 0.624 & 0.632 & 0.639 & & 0.764 & 0.762 & 0.743 & 0.754 & \textbf{0.769} \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.9\textwidth]{q5_robustness.pdf}
+\caption{Scenario A: \MF{} and degradation relative to clean data as noise severity increases.}
+\label{fig:rob}
+\end{figure}
+
+In scenario A the ranking reverses (Figure~\ref{fig:rob}): Gradient Boosting is best on clean data but already worst at $s=0.1$ ($-0.071$), Random Forest leads at small
+noise and $k$-NN at large noise; LR also drops sharply at $s=0.1$ ($-0.036$), whereas the tree and forest barely change at small noise but collapse at $s=1$ ($-0.17$).
+We hypothesised that the cause is the zero-inflated \code{capital-gain}: noise of about $\pm740$ gives 45.8\% (4{,}465) of the zero-gain people a small positive gain.
+The mechanism check confirmed it with opposite effects: among these people LR's positive-prediction rate doubles (0.203 $\rightarrow$ 0.427; in log space any positive gain is a
+large jump), Gradient Boosting's collapses (0.159 $\rightarrow$ 0.049; it learned the ``1--3k $\Rightarrow$ $\le$50K'' structure), and Random Forest's hardly changes
+(0.159 $\rightarrow$ 0.150; its main thresholds lie near 5--7k). Scenario B, which excludes the capital features, removes the effect: drops at $s=0.1$ are at most 0.004,
+tree models degrade about twice as fast as linear ones at $s=1$, and Gradient Boosting remains the best model at every severity.
+
+Robustness conclusions therefore depend on the corruption scenario. Adding continuous noise to a feature whose zero means ``none'' is arguably unrealistic, so we treat B as the
+realistic scenario and A as a stress test of the reliance on zero-inflated features. The practical consequence for deployment is a data-validation check on
+\code{capital-gain}: Gradient Boosting is safe as long as zeros are recorded as zeros.
+
+\subsection{Statistical comparison and uncertainty (Q5a, Q5c)}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.62\textwidth]{q5_cv_folds.pdf}
+\caption{Per-fold CV \MF{} of the frozen candidates on the same five folds; grey lines connect the same fold.}
+\label{fig:folds}
+\end{figure}
+
+On identical folds (Figure~\ref{fig:folds}) the lines for the tree models are nearly parallel: fold difficulty is shared. Gradient Boosting beats Random Forest in all five folds
+by 0.013--0.017, and the standard deviation of these paired differences (about 0.0015) is smaller than either model's own fold s.d.\ (0.0022 and 0.0026), because shared
+fold difficulty cancels in the difference. LR and $k$-NN exchange ranks across folds. LR has the smallest fold s.d.\ (0.0012), consistent with a low-variance, high-bias model.
+
+Paired percentile bootstrap (sampling unit: one validation example; $B=2{,}000$; the same resampled indices for both models) gives the intervals in Table~\ref{tab:boot}
+(Figure~\ref{fig:boot}). With a Bonferroni correction for four comparisons (98.75\% intervals) the first three still exclude zero.
+
+\begin{table}[htbp]
+\centering\small
+\caption{Paired bootstrap of validation \MF{} differences ($B=2{,}000$).}
+\label{tab:boot}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l c c c c}
+\toprule
+Comparison & Observed $\Delta$ & 95\% CI & 98.75\% CI (Bonferroni) & Share $\Delta \le 0$ \\
+\midrule
+GB $-$ RF & 0.0159 & $[0.0100, 0.0217]$ & $[0.0083, 0.0230]$ & 0.000 \\
+GB $-$ LR (tuned) & 0.0345 & $[0.0269, 0.0413]$ & $[0.0255, 0.0427]$ & 0.000 \\
+RF $-$ Tree & 0.0120 & $[0.0050, 0.0185]$ & $[0.0032, 0.0204]$ & 0.000 \\
+LR (tuned) $-$ $k$-NN & $-0.0012$ & $[-0.0080, 0.0058]$ & $[-0.0096, 0.0073]$ & 0.628 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{q5_bootstrap.pdf}
+\caption{Bootstrap distributions of paired \MF{} differences with 95\% intervals.}
+\label{fig:boot}
+\end{figure}
+
+What the interval permits: for these trained models, the advantage of Gradient Boosting over Random Forest on data from the validation distribution is unlikely to be an
+artefact of which validation examples were sampled; one-sidedly, it is at least about 0.01 with roughly 97.5\% confidence, assuming independent examples.
+What it does not permit: the bootstrap resamples evaluation examples, not training data, so variation due to retraining on another sample or seed is not included
+(the fold analysis partly covers it); it says nothing about other distributions (scenario A reversed the ranking); statistical significance is not practical importance;
+and the validation set was inspected repeatedly during the study. For LR vs.\ $k$-NN the interval contains zero: we found no evidence of a difference, which is not
+evidence that the models are equal; differences up to about $\pm0.007$ can be neither shown nor excluded.
+
+\subsection{Limitations and threats to validity}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{Internal validity.} A single train/validation/test partition was used (mitigated by CV). The validation set was used repeatedly for analysis. The multi-criteria
+  analysis relies on subjective scores, correlated criteria and min--max normalization (Section~\ref{sec:final}). Threshold tuning was applied only to LR. The Gradient Boosting
+  learning rate is at the lower edge of its grid. Timings come from single runs and vary with machine load, which slightly changes the cost criterion between runs
+  (e.g.\ the Gradient Boosting decision score varied between 0.400 and 0.405) without changing the selection. The bootstrap omits training variability, and four comparisons were made.
+  \item \textbf{Construct validity.} \MF{} at threshold 0.5 treats both error types as equally costly, which real applications rarely do. Robustness was measured with synthetic
+  Gaussian noise; real corruptions may differ, and the two scenarios led to different rankings.
+  \item \textbf{External validity.} Both datasets are about 30 years old (1994 and 1990); temporal drift cannot be measured by a test set from the same distribution.
+  Several variables are censored or top-coded (capital gain 99{,}999, age 90, house value 5.0, median income 15.0).
+  \item \textbf{Fairness.} Models use \code{sex} (permutation importance 0.010), and female high earners are missed more often (40.4\% vs.\ 29.3\% for LR). The selected model
+  should be audited for error-rate differences before any real use.
+\end{itemize}
+
+% =====================================================================
+\section{Final Model Selection and Test-Set Evaluation}
+\label{sec:final}
+% =====================================================================
+
+\subsection{Multi-criteria selection (Q5d)}
+
+Five criteria were scored for each candidate: predictive performance (CV \MF{}); robustness (mean fraction of clean \MF{} retained across severities in the realistic
+scenario B); interpretability (1--5: Tree 5, rules can be read directly; LR 4, coefficients over 91 columns and a tuned threshold; $k$-NN, RF, GB 2, require post-hoc
+explanation); cost (mean of $\log_{10}$ training time and $\log_{10}$ inference time, lower is better; a log scale because times span a factor of several hundred); and
+simplicity (1--5: Tree 5; $k$-NN and RF 4; LR 3 because of nested threshold tuning; GB 3 because of many interacting hyperparameters and slow sequential tuning).
+Criteria were min--max normalized and combined with base weights performance 0.40 (the primary goal), robustness 0.20 (real data will not be clean),
+interpretability 0.15 (income decisions affect people), cost 0.15 and simplicity 0.10. The rule, written to \code{q5\_selection\_rule.txt} before the test evaluation, was:
+\emph{select the highest weighted score; if the top two differ by less than 0.02, prefer the more interpretable model.}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Multi-criteria decision table (normalized scores in $[0,1]$, higher is better).}
+\label{tab:mcda}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l ccccc c}
+\toprule
+Candidate & Performance & Robustness & Interpretability & Cost & Simplicity & Weighted score \\
+\midrule
+Decision Tree & 0.404 & 0.191 & 1.000 & 1.000 & 1.0 & \textbf{0.600} \\
+Gradient Boosting & 1.000 & 0.000 & 0.000 & 0.020 & 0.0 & 0.403 \\
+LR (tuned threshold) & 0.066 & 1.000 & 0.667 & 0.372 & 0.0 & 0.382 \\
+Random Forest & 0.548 & 0.170 & 0.000 & 0.000 & 0.5 & 0.303 \\
+$k$-NN ($k=51$) & 0.000 & 0.816 & 0.000 & 0.527 & 0.5 & 0.292 \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+The Decision Tree wins (0.600 vs.\ 0.403 for Gradient Boosting). Sensitivity analysis (Figure~\ref{fig:mcda}): scaling each weight by 0, 0.5, 1.5 or 2 (with renormalization)
+changes the winner in only one of 20 cases (doubling the performance weight selects Gradient Boosting); using the stress-scenario robustness keeps the Tree; with 10{,}000
+uniformly random weight vectors the Tree wins 84\% of the time, and with weights perturbed around the base values 97\%. Sweeping the performance weight shows that the
+winner changes from the Tree to Gradient Boosting at a weight of about 0.55.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.6\textwidth]{q5_mcda_sweep.pdf}
+\caption{Weighted score of each candidate as the weight on predictive performance varies (other weights keep their proportions).}
+\label{fig:mcda}
+\end{figure}
+
+\paragraph{Critical assessment.} The decision is stable with respect to the weights but not neutral with respect to the design of the criteria. Interpretability, cost and
+simplicity are strongly correlated: all three reward a small model, so the Tree collects the full score three times (40\% of the total weight). This is the decision-analysis
+analogue of the correlated features that distorted Naive Bayes and feature importance. Min--max normalization stretches the narrow performance range (0.781--0.815) to $[0,1]$
+in the same way as a 5-vs-2 difference on a subjective scale, and uniformly random weights favour the Tree simply because three of five criteria favour it. A better design
+would merge the three criteria into one operational-cost criterion or normalize relative to the best value. Because the rule was fixed before the test evaluation, we keep the
+selection, and we report the trade-off explicitly: choosing the Tree costs about 0.024 test \MF{} and 0.05 PR-AUC in exchange for rules that fit on one page, about 100 times
+faster training and 4--5 times faster inference than Gradient Boosting. Where explanations are required (e.g.\ credit-type decisions) the Tree is defensible; where accuracy
+dominates (performance weight $\geq 0.55$), Gradient Boosting should be chosen.
+
+\subsection{Final test evaluation (Q5e)}
+
+All five frozen candidates, trained on the training set only, were evaluated once on the untouched test set (Table~\ref{tab:test}).
+
+\begin{table}[htbp]
+\centering\small
+\caption{Final test-set results of the frozen candidates (threshold 0.5 except LR, $t=0.403$).}
+\label{tab:test}
+\begin{adjustbox}{max width=\textwidth}\begin{tabular}{l ccccc cc c}
+\toprule
+Model & \MF{} & Accuracy & ROC-AUC & PR-AUC & Rec.\ $>$50K & Val.\ \MF{} & CV \MF{} & Test$-$Val \\
+\midrule
+LR (tuned threshold) & 0.7804 & 0.8393 & 0.8957 & 0.7356 & 0.671 & 0.7885 & 0.7835 & $-0.008$ \\
+$k$-NN ($k=51$) & 0.7826 & 0.8475 & 0.8948 & 0.7343 & 0.629 & 0.7897 & 0.7813 & $-0.007$ \\
+\textbf{Decision Tree (selected)} & \textbf{0.7898} & 0.8583 & 0.9031 & 0.7745 & 0.601 & 0.7952 & 0.7947 & $-0.005$ \\
+Random Forest & 0.7969 & 0.8624 & 0.9134 & 0.8008 & 0.615 & 0.8071 & 0.7995 & $-0.010$ \\
+Gradient Boosting & 0.8136 & 0.8721 & 0.9238 & 0.8225 & 0.652 & 0.8230 & 0.8145 & $-0.009$ \\
+\bottomrule
+\end{tabular}\end{adjustbox}
+\end{table}
+
+\begin{itemize}
+  \item The selected \textbf{Decision Tree} reaches test \MF{} \textbf{0.7898} (95\% bootstrap CI $[0.7800, 0.8002]$, $B=2{,}000$, unit = test example).
+  \item All test scores are 0.005--0.010 below the validation scores. Since no hyperparameter was tuned on the validation set and all models drop by a similar amount, a shared
+  sampling effect (a slightly easier validation sample) is more plausible than validation overfitting; the differences are within the validation uncertainty of about $\pm0.006$.
+  \item The test scores agree closely with the CV estimates (e.g.\ Gradient Boosting 0.8136 vs.\ 0.8145, Random Forest 0.7969 vs.\ 0.7995), so five-fold CV gave the most
+  reliable estimate, and the ranking Gradient Boosting $>$ Random Forest $>$ Tree $>$ \{$k$-NN, LR\} is preserved; LR and $k$-NN swap places, consistent with the bootstrap.
+  \item The Tree has the lowest recall for \code{>50K} (0.60). Its threshold was not tuned, unlike LR's; this is a clear opportunity for improvement and a limitation.
+\end{itemize}
+
+% =====================================================================
+\section{LLM Usage Disclosure}
+% =====================================================================
+
+\paragraph{Model Disclosure.}
+I used \textbf{Claude (Anthropic, accessed via claude.ai, December 2026)} only within the scope permitted by the examination,
+namely coding, debugging and environment-setup assistance.
+
+\begin{itemize}
+  \item \textbf{Coding.} I asked for code templates and API usage, for example:
+  \emph{``How do I put OneHotEncoder with handle\_unknown='ignore' and a SimpleImputer inside a ColumnTransformer?''},
+  \emph{``How can I access a nested parameter of an AdaBoost base estimator in GridSearchCV?''},
+  \emph{``Write a function that computes a paired bootstrap of the difference in Macro-F1 between two prediction vectors.''}
+  I adapted every snippet to my own pipeline and experimental design.
+  \item \textbf{Debugging.} I pasted error messages and asked for their cause, for example
+  \emph{``RocCurveDisplay.from\_predictions() got an unexpected keyword argument 'color' (scikit-learn 1.9.1)''}
+  (an API change, solved with \code{curve\_kwargs}) and an \code{IndexError} caused by how output file names were built.
+  \item \textbf{Environment setup.} I asked how to resolve pip's \emph{externally-managed-environment} error on Ubuntu
+  (solved by creating a virtual environment) and how to pin dependency versions (\code{requirements.txt}, \code{requirements-lock.txt}).
+  \item \textbf{Not used for.} The LLM was not used to choose models, hyperparameter ranges, decision criteria or weights,
+  to interpret results, or to write any part of the report text. All experiments were run by me on my own machine and every
+  number in the report is produced by the code and saved in \code{results/tables}; no result was generated or edited by the LLM.
+  \item \textbf{Verification.} I checked generated code by running it on the real data, inspecting intermediate outputs
+  (e.g.\ confirming that the scaled validation features do not have exactly zero mean, which shows that the scaler was fitted on
+  training data only) and comparing results with values computed by hand (e.g.\ the Macro-F1 of the majority-class baseline, 0.432).
+\end{itemize}
+I take full responsibility for the code, the experiments and the conclusions in this report.
+
+% =====================================================================
+\section{References and Reproducibility Appendix}
+% =====================================================================
+
+\subsection*{References}
+\begin{enumerate}[label={[\arabic*]}]
+  \item R.\ Kohavi and B.\ Becker. Adult (Census Income) dataset. UCI Machine Learning Repository, 1996; OpenML dataset \code{adult}, version 2.
+  \item R.\ K.\ Pace and R.\ Barry. Sparse spatial autoregressions. \emph{Statistics \& Probability Letters}, 33(3):291--297, 1997 (California Housing data).
+  \item F.\ Pedregosa et al. Scikit-learn: Machine learning in Python. \emph{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+  \item G.\ Lemaître, F.\ Nogueira and C.\ K.\ Aridas. Imbalanced-learn. \emph{Journal of Machine Learning Research}, 18(17):1--5, 2017.
+  \item T.\ Hastie, R.\ Tibshirani and J.\ Friedman. \emph{The Elements of Statistical Learning}, 2nd ed. Springer, 2009.
+  \item L.\ Breiman. Random forests. \emph{Machine Learning}, 45(1):5--32, 2001.
+  \item J.\ H.\ Friedman. Greedy function approximation: a gradient boosting machine. \emph{Annals of Statistics}, 29(5):1189--1232, 2001.
+  \item Y.\ Freund and R.\ E.\ Schapire. A decision-theoretic generalization of on-line learning and an application to boosting. \emph{Journal of Computer and System Sciences}, 55(1):119--139, 1997.
+  \item B.\ Efron and R.\ J.\ Tibshirani. \emph{An Introduction to the Bootstrap}. Chapman \& Hall, 1993.
+  \item C.\ Strobl, A.-L.\ Boulesteix, A.\ Zeileis and T.\ Hothorn. Bias in random forest variable importance measures. \emph{BMC Bioinformatics}, 8:25, 2007.
+\end{enumerate}
+
+\subsection*{Reproducibility}
+\begin{itemize}
+  \item \textbf{Code}: \url{<ADD GITHUB LINK HERE>}; notebooks \code{01\_q1} to \code{05\_q5} must be run in order; shared code in \code{src/common.py}.
+  \item \textbf{Setup} (Linux/macOS):
+\begin{verbatim}
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt   # exact environment: requirements-lock.txt
+\end{verbatim}
+  (exact environment: \code{requirements-lock.txt}).
+  \item \textbf{Batch execution} of all notebooks, in order:
+\begin{verbatim}
+cd notebooks
+for nb in 01_q1 02_q2 03_q3 04_q4 05_q5; do
+    jupyter nbconvert --to notebook --execute --inplace "$nb.ipynb"
+done
+\end{verbatim}
+  \item \textbf{Configuration}: seed 42; saved split indices in \code{data/splits.npz} and \code{data/splits\_q3.npz}; a row-count assertion (48{,}790) protects the saved indices.
+  \item \textbf{Outputs}: every table and figure of this report is written by the notebooks to \code{results/tables} and \code{results/figures};
+  the environment summary is in \code{results/environment.txt}; the pre-registered selection rule is in \code{results/tables/q5\_selection\_rule.txt}.
+  \item \textbf{Approximate runtimes} on the machine above: Q1 $<1$ min, Q2 $\approx3$ min, Q3 $\approx2$ min, Q4 $\approx30$ min, Q5 $\approx5$ min.
+\end{itemize}
+
+\end{document}

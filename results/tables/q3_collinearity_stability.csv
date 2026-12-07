@@ -1,0 +1,4 @@
+model,AveRooms_mean,AveRooms_std,AveBedrms_mean,AveBedrms_std,pct_AveRooms_zero,pct_AveBedrms_zero,corr_between_coefs
+Lasso (alpha=0.02),-0.097,0.087,0.093,0.07,14.0,5.0,-0.676
+OLS,-0.158,0.105,0.182,0.087,0.0,0.0,-0.722
+Ridge (alpha=10),-0.143,0.084,0.138,0.071,0.0,0.0,-0.672

@@ -1,0 +1,6 @@
+,val_macro_f1,val_accuracy,val_roc_auc,train_time_s,inference_ms_per_1000
+LR (tuned threshold),0.7885,0.8441,0.9058,7.2213,1.5316
+k-NN (k=51),0.7897,0.8519,0.9059,0.0682,55.6492
+Decision Tree,0.7952,0.86,0.9146,0.1321,1.0923
+Random Forest,0.8071,0.8685,0.9249,6.6941,21.6629
+Gradient Boosting,0.823,0.8785,0.9347,21.5335,5.8565

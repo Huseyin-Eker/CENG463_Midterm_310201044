@@ -1,0 +1,4 @@
+max_features,mean_pairwise_corr (rho),mean_single_tree_val_f1,ensemble_val_f1,ensemble_train_f1,ensemble_gain
+sqrt,0.813,0.7666,0.7989,0.8086,0.0323
+0.33,0.8082,0.7771,0.8071,0.8466,0.03
+None,0.7834,0.7709,0.8017,0.8676,0.0308

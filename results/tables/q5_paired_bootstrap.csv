@@ -1,0 +1,5 @@
+comparison,observed_diff,ci_low,ci_high,share_diff_le_0
+Gradient Boosting  -  Random Forest,0.0159,0.01,0.0217,0.0
+Gradient Boosting  -  LR (tuned threshold),0.0345,0.0269,0.0413,0.0
+Random Forest  -  Decision Tree,0.012,0.005,0.0185,0.0
+LR (tuned threshold)  -  k-NN (k=51),-0.0012,-0.008,0.0058,0.628

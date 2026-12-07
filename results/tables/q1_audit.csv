@@ -1,0 +1,15 @@
+,type,n_missing,pct_missing,n_unique,min,median,max,issue,decision
+age,numeric,0,0.0,74,17.0,37.0,90.0,55 rows at 90 (likely top-coded),Kept; noted as limitation
+workclass,categorical,2799,5.73,8,,,,"5.73% missing, jointly with occupation (structural)",Impute 'Missing' category
+fnlwgt,numeric,0,0.0,28523,12285.0,178144.5,1490400.0,"Census sampling weight, not a personal attribute",Dropped (no CV gain when target-encoded safely)
+education,categorical,0,0.0,16,,,,1-to-1 with education-num (redundant),Dropped; keep ordinal education-num
+education-num,numeric,0,0.0,16,1.0,10.0,16.0,-,-
+marital-status,categorical,0,0.0,7,,,,-,-
+occupation,categorical,2809,5.75,14,,,,5.75% missing; P(>50K) 0.094 vs 0.248 -> informative,Impute 'Missing' category
+relationship,categorical,0,0.0,6,,,,-,-
+race,categorical,0,0.0,5,,,,Sensitive attribute,Kept; fairness noted as limitation
+sex,categorical,0,0.0,2,,,,Sensitive attribute,Kept; fairness noted as limitation
+capital-gain,numeric,0,0.0,123,0.0,0.0,99999.0,91.7% zeros; 244 rows top-coded at 99999,log1p + scaling for linear/k-NN
+capital-loss,numeric,0,0.0,99,0.0,0.0,4356.0,"95.3% zeros, right-skewed",log1p + scaling for linear/k-NN
+hours-per-week,numeric,0,0.0,96,1.0,40.0,99.0,Max 99 (possible top-code),Kept; noted as limitation
+native-country,categorical,857,1.75,41,,,,"1.75% missing; 41 levels, very rare levels","Impute 'Missing'; one-hot, handle_unknown='ignore'"

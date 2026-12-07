@@ -1,0 +1,7 @@
+variant,cv_macro_f1,cv_std,val_accuracy,val_macro_f1,recall_<=50K,recall_>50K,precision_>50K,FN (missed >50K),FP (false alarms),n_pred_positive
+LR | baseline (t=0.5),0.7736,0.002,0.8484,0.7778,0.9283,0.5946,0.7231,947,532,1921
+LR | class_weight=balanced,0.7637,0.0036,0.8092,0.7732,0.7937,0.8583,0.567,331,1531,3536
+LR | random oversampling (train folds only),0.7634,0.0046,0.8081,0.772,0.7926,0.857,0.5654,334,1539,3541
+LR | tuned threshold (inner CV on train),0.7835,0.0012,0.8441,0.7885,0.8921,0.6918,0.6686,720,801,2417
+k-NN | baseline (t=0.5),0.7813,0.0031,0.8519,0.7897,0.9177,0.643,0.7108,834,611,2113
+k-NN | random oversampling (train folds only),0.753,0.0058,0.7915,0.7575,0.7661,0.872,0.5399,299,1736,3773

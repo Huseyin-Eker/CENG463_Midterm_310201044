@@ -1,0 +1,6 @@
+model,cv_macro_f1,val_macro_f1,val_accuracy,train_time_s,inference_ms_per_1000
+"k-NN (Q2 reference, k=51)",0.7813,0.7897,0.8519,0.0529,76.0749
+Decision Tree,0.7947,0.7952,0.86,0.2973,2.1269
+Random Forest,0.7995,0.8071,0.8685,9.1259,29.294
+AdaBoost,0.7983,0.8055,0.8671,19.423,42.7559
+Gradient Boosting,0.8145,0.823,0.8785,31.7711,7.5527

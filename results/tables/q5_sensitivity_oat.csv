@@ -1,0 +1,21 @@
+criterion,factor,winner,margin
+performance,0.0,Decision Tree,0.137
+performance,0.5,Decision Tree,0.187
+performance,1.5,Decision Tree,0.065
+performance,2.0,Gradient Boosting,0.03
+robustness,0.0,Decision Tree,0.198
+robustness,0.5,Decision Tree,0.197
+robustness,1.5,Decision Tree,0.124
+robustness,2.0,Decision Tree,0.046
+interpretability,0.0,Decision Tree,0.055
+interpretability,0.5,Decision Tree,0.132
+interpretability,1.5,Decision Tree,0.225
+interpretability,2.0,Decision Tree,0.232
+cost,0.0,Decision Tree,0.058
+cost,0.5,Decision Tree,0.133
+cost,1.5,Decision Tree,0.246
+cost,2.0,Decision Tree,0.271
+simplicity,0.0,Decision Tree,0.107
+simplicity,0.5,Decision Tree,0.154
+simplicity,1.5,Decision Tree,0.235
+simplicity,2.0,Decision Tree,0.27

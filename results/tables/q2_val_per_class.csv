@@ -1,0 +1,11 @@
+model,class,precision,recall,f1,support
+Dummy (majority),<=50K,0.7606,1.0,0.864,7422
+Dummy (majority),>50K,0.0,0.0,0.0,2336
+Logistic Regression,<=50K,0.8792,0.9283,0.9031,7422
+Logistic Regression,>50K,0.7231,0.5946,0.6526,2336
+Gaussian NB (scaled + one-hot),<=50K,0.9267,0.7975,0.8573,7422
+Gaussian NB (scaled + one-hot),>50K,0.5541,0.7997,0.6546,2336
+Bernoulli NB (fully binary),<=50K,0.9272,0.7774,0.8457,7422
+Bernoulli NB (fully binary),>50K,0.5327,0.8061,0.6415,2336
+k-NN,<=50K,0.8909,0.9177,0.9041,7422
+k-NN,>50K,0.7108,0.643,0.6752,2336
