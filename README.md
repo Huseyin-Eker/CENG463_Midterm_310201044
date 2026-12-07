@@ -1,7 +1,7 @@
 # CENG 463 – Machine Learning: Take-Home Midterm
 
 **Student:** Hüseyin Eker (310201044) · İzmir Institute of Technology
-**Repository:** <ADD GITHUB LINK HERE>
+**Repository:** https://github.com/Huseyin-Eker/CENG463_Midterm_310201044
 
 This repository contains the full, reproducible code for the five questions of the take-home
 midterm: data preparation and leakage control (Q1), classification and error analysis (Q2),
@@ -31,7 +31,7 @@ cannot leak information; see Q1 in the report):
 ## 2. Repository structure
 
 ```
-CENG463_TakeHomeMidterm/
+CENG463_Midterm_310201044/
 ├── README.md
 ├── requirements.txt          # pinned top-level packages
 ├── requirements-lock.txt     # full `pip freeze` of the environment used for the report
@@ -64,6 +64,10 @@ CENG463_TakeHomeMidterm/
 Tested on Linux (Ubuntu, Python 3.12.3). Other operating systems should work with the same steps.
 
 ```bash
+# 0. Clone the repository
+git clone https://github.com/Huseyin-Eker/CENG463_Midterm_310201044.git
+cd CENG463_Midterm_310201044
+
 # 1. Create and activate a virtual environment
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
